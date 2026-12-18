@@ -2985,6 +2985,9 @@ void t_rs_generator::render_sync_processor_definition_and_impl(t_service* tservi
   render_process_match_statements(tservice);
   f_gen_ << indent() << "method => {" << '\n';
   indent_up();
+  // read the call to the end, or the next call on the connection reads its arguments
+  f_gen_ << indent() << "i_prot.skip(TType::Struct)?;" << '\n';
+  f_gen_ << indent() << "i_prot.read_message_end()?;" << '\n';
   render_thrift_error("Application", "ApplicationError", "ApplicationErrorKind::UnknownMethod",
                       "format!(\"unknown method {}\", method)");
   indent_down();

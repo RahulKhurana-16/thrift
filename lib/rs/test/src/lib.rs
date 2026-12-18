@@ -920,4 +920,201 @@ mod tests {
         let error: thrift::Error = failure.into();
         assert!(matches!(error, thrift::Error::User(_)));
     }
+
+    // A processor that does not know a method must still read the call, or the
+    // next call on the connection reads its arguments
+    mod unknown_method {
+        use super::*;
+        use std::collections::{BTreeMap, BTreeSet};
+        use thrift::protocol::{
+            TBinaryInputProtocol, TBinaryOutputProtocol, TCompactInputProtocol,
+            TCompactOutputProtocol, TFieldIdentifier, TInputProtocol, TJsonInputProtocol,
+            TJsonOutputProtocol, TMessageIdentifier, TMessageType, TOutputProtocol, TSerializable,
+            TStructIdentifier, TType,
+        };
+        use thrift::server::{TMultiplexedProcessor, TProcessor};
+        use thrift::{ApplicationErrorKind, OrderedFloat};
+
+        struct Kitchen;
+
+        impl base_two::NapkinServiceSyncHandler for Kitchen {
+            fn handle_napkin(&self) -> thrift::Result<base_two::Napkin> {
+                Ok(base_two::Napkin::new())
+            }
+        }
+
+        impl base_two::RamenServiceSyncHandler for Kitchen {
+            fn handle_ramen(&self, count: i32) -> thrift::Result<base_two::Ramen> {
+                Ok(base_two::Ramen::new(None, count, None))
+            }
+        }
+
+        type Protocols<'a> = (Box<dyn TInputProtocol + 'a>, Box<dyn TOutputProtocol + 'a>);
+
+        // the calls are read from `input` and the replies written to `output`
+        fn protocols<'a>(
+            protocol: &str,
+            input: &'a [u8],
+            output: &'a mut Vec<u8>,
+        ) -> Protocols<'a> {
+            match protocol {
+                "binary" => (
+                    Box::new(TBinaryInputProtocol::new(input, true)),
+                    Box::new(TBinaryOutputProtocol::new(output, true)),
+                ),
+                "compact" => (
+                    Box::new(TCompactInputProtocol::new(input)),
+                    Box::new(TCompactOutputProtocol::new(output)),
+                ),
+                _ => (
+                    Box::new(TJsonInputProtocol::new(input)),
+                    Box::new(TJsonOutputProtocol::new(output)),
+                ),
+            }
+        }
+
+        fn write_call<T: TSerializable>(
+            o: &mut dyn TOutputProtocol,
+            name: &str,
+            seq: i32,
+            args: &T,
+        ) {
+            let ident = TMessageIdentifier::new(name, TMessageType::Call, seq);
+            o.write_message_begin(&ident).unwrap();
+            args.write_to_out_protocol(o).unwrap();
+            o.write_message_end().unwrap();
+            o.flush().unwrap();
+        }
+
+        // the arguments of ramen(), whose struct is private to the generated code
+        struct RamenArgs(i32);
+
+        impl TSerializable for RamenArgs {
+            fn read_from_in_protocol(_: &mut dyn TInputProtocol) -> thrift::Result<Self> {
+                unimplemented!()
+            }
+
+            fn write_to_out_protocol(&self, o: &mut dyn TOutputProtocol) -> thrift::Result<()> {
+                o.write_struct_begin(&TStructIdentifier::new("args"))?;
+                o.write_field_begin(&TFieldIdentifier::new("count", TType::I32, 1))?;
+                o.write_i32(self.0)?;
+                o.write_field_end()?;
+                o.write_field_stop()?;
+                o.write_struct_end()
+            }
+        }
+
+        // calls to unknown methods with arguments of every kind of field,
+        // between calls to ramen()
+        fn write_calls(o: &mut dyn TOutputProtocol, name_prefix: &str) {
+            let noodle = base_one::Noodle::new("say \"hi\"".to_owned(), 1);
+            let temperatures = base_one::CookingTemperatures::new(
+                [OrderedFloat(1.5)].into_iter().collect::<BTreeSet<_>>(),
+                vec![OrderedFloat(-0.0)],
+                [(OrderedFloat(32.0), OrderedFloat(0.0))]
+                    .into_iter()
+                    .collect::<BTreeMap<_, _>>(),
+            );
+            let recipe = base_one::Recipe::new("é".to_owned(), None, -1, uuid::Uuid::from_u128(7));
+            let name = |method: &str| format!("{}{}", name_prefix, method);
+            write_call(o, &name("cook"), 1, &base_one::Spaghetti::new(vec![noodle]));
+            write_call(o, &name("ramen"), 2, &RamenArgs(7));
+            write_call(o, &name("heat"), 3, &temperatures);
+            write_call(o, &name("wash"), 4, &base_two::Napkin::new());
+            write_call(o, &name("read"), 5, &recipe);
+            write_call(o, &name("ramen"), 6, &RamenArgs(9));
+        }
+
+        fn read_reply(
+            i: &mut dyn TInputProtocol,
+        ) -> (String, i32, Result<i32, ApplicationErrorKind>) {
+            let ident = i.read_message_begin().unwrap();
+            let result = if ident.message_type == TMessageType::Exception {
+                Err(thrift::Error::read_application_error_from_in_protocol(i)
+                    .unwrap()
+                    .kind)
+            } else {
+                i.read_struct_begin().unwrap();
+                i.read_field_begin().unwrap();
+                let ramen = base_two::Ramen::read_from_in_protocol(i).unwrap();
+                i.read_field_end().unwrap();
+                i.read_field_begin().unwrap();
+                i.read_struct_end().unwrap();
+                Ok(ramen.noodle_count)
+            };
+            i.read_message_end().unwrap();
+            (ident.name, ident.sequence_number, result)
+        }
+
+        fn assert_calls_are_answered(processor: &dyn TProcessor, name_prefix: &str) {
+            use ApplicationErrorKind::UnknownMethod;
+
+            for protocol in ["binary", "compact", "json"] {
+                let mut calls = Vec::new();
+                write_calls(&mut *protocols(protocol, &[], &mut calls).1, name_prefix);
+
+                let mut replies = Vec::new();
+                let (mut i, mut o) = protocols(protocol, &calls, &mut replies);
+                for _ in 0..6 {
+                    let result = processor.process(&mut *i, &mut *o);
+                    assert!(result.is_ok(), "{}: {:?}", protocol, result);
+                }
+                // all the calls were read, and nothing else was answered
+                assert!(processor.process(&mut *i, &mut *o).is_err(), "{}", protocol);
+                drop((i, o));
+
+                let mut unused = Vec::new();
+                let mut i = protocols(protocol, &replies, &mut unused).0;
+                let replies: Vec<_> = (0..6).map(|_| read_reply(&mut *i)).collect();
+                let expected = [
+                    ("cook", 1, Err(UnknownMethod)),
+                    ("ramen", 2, Ok(7)),
+                    ("heat", 3, Err(UnknownMethod)),
+                    ("wash", 4, Err(UnknownMethod)),
+                    ("read", 5, Err(UnknownMethod)),
+                    ("ramen", 6, Ok(9)),
+                ];
+                let expected: Vec<_> = expected
+                    .into_iter()
+                    .map(|(name, seq, result)| (name.to_owned(), seq, result))
+                    .collect();
+                assert_eq!(replies, expected, "{}", protocol);
+            }
+        }
+
+        #[test]
+        fn must_skip_the_arguments_of_an_unknown_method() {
+            assert_calls_are_answered(&base_two::RamenServiceSyncProcessor::new(Kitchen), "");
+        }
+
+        #[test]
+        fn must_skip_the_arguments_of_an_unknown_multiplexed_method() {
+            let mut processor = TMultiplexedProcessor::new();
+            let ramen = base_two::RamenServiceSyncProcessor::new(Kitchen);
+            processor
+                .register("RamenService", Box::new(ramen), false)
+                .unwrap();
+            assert_calls_are_answered(&processor, "RamenService:");
+        }
+
+        #[test]
+        fn must_fail_on_cut_arguments_of_an_unknown_method() {
+            let processor = base_two::RamenServiceSyncProcessor::new(Kitchen);
+            for protocol in ["binary", "compact", "json"] {
+                let mut calls = Vec::new();
+                let spaghetti = base_one::Spaghetti::new(vec![base_one::Noodle::new(None, 1)]);
+                write_call(
+                    &mut *protocols(protocol, &[], &mut calls).1,
+                    "cook",
+                    1,
+                    &spaghetti,
+                );
+                calls.truncate(calls.len() - 4);
+
+                let mut replies = Vec::new();
+                let (mut i, mut o) = protocols(protocol, &calls, &mut replies);
+                assert!(processor.process(&mut *i, &mut *o).is_err(), "{}", protocol);
+            }
+        }
+    }
 }

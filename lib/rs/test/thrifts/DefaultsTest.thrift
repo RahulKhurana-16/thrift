@@ -76,3 +76,39 @@ exception Problem {
   1: required Mode mode
   2: string message
 }
+
+// IDL default values that need more than printing the literal as it was written
+const double WHOLE = 2
+const double PI = 3.141592653589793
+const string QUOTED = "say \"hi\"\t\\ done\n"
+const binary NON_ASCII = "é😀 \"\\\t"
+
+struct Literals {
+  1: required double whole = 2
+  2: required list<double> wholes = [1, -2]
+  3: required map<string, double> ratios = {"x": 3}
+  4: required double pi = 3.141592653589793
+  5: required double tiny = 1.5e-300
+  6: required double huge = 1.7976931348623157e308
+  7: required double tenth = 0.1
+  8: required string quoted = "say \"hi\"\t\\ done\r\n"
+  9: required binary blob = "x\"y\\"
+  10: required list<string> words = ["a\"b", "c\\d"]
+}
+
+// A typedef that comes before its enum holds the enum in a Box
+typedef Later LaterRef
+
+enum Later {
+  Early = 1,
+  Late = 2,
+}
+
+const LaterRef NEXT = Later.Late
+const list<LaterRef> QUEUE = [Later.Early, Later.Late]
+
+struct Scheduled {
+  1: required LaterRef when = Later.Late
+  2: required LaterRef unset
+  3: required list<LaterRef> history = [Later.Early]
+}

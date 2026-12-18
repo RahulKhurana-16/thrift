@@ -17,7 +17,11 @@
  * under the License.
  */
 
+#include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+#include <locale>
 #include <string>
 
 #include "thrift/generate/t_generator.h"
@@ -215,6 +219,10 @@ private:
 
   // Return true if the IDL default value of a field of type `ttype` can be written as Rust code.
   bool can_render_default_value(t_type* ttype);
+
+  // Return true if a value of type `ttype` contains doubles, whose IDL values clippy may take for
+  // approximations of constants such as PI.
+  bool type_contains_double(t_type* ttype);
 
   // Write `impl Default` for a user-defined struct or exception with a required field that has an
   // IDL default value. Required fields get their IDL default value, or the default value of their
@@ -758,6 +766,9 @@ void t_rs_generator::render_const_value_holder(const string& name,
   f_gen_ << indent() << "impl " << holder_name << " {" << '\n';
   indent_up();
 
+  if (type_contains_double(ttype)) {
+    f_gen_ << indent() << "#[allow(clippy::approx_constant)]" << '\n';
+  }
   f_gen_ << indent() << "pub fn const_value() -> " << to_rust_type(ttype) << " {" << '\n';
   indent_up();
   render_const_value(ttype, tvalue, true, false);
@@ -767,6 +778,37 @@ void t_rs_generator::render_const_value_holder(const string& name,
   indent_down();
   f_gen_ << indent() << "}" << '\n';
   f_gen_ << '\n';
+}
+
+// Return the shortest literal of value that reads back as the same double.
+static string rust_double_literal(double value) {
+  string literal;
+  for (int precision = std::numeric_limits<double>::digits10;
+       precision <= std::numeric_limits<double>::max_digits10;
+       ++precision) {
+    ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setprecision(precision) << value;
+    literal = out.str();
+    if (std::strtod(literal.c_str(), nullptr) == value) {
+      break;
+    }
+  }
+  return literal;
+}
+
+// Return escaped as the content of a byte string literal, which only takes ASCII: the other
+// bytes are written as \xHH.
+static string rust_byte_string_literal(const string& escaped) {
+  ostringstream out;
+  for (unsigned char c : escaped) {
+    if (c < 0x80) {
+      out << c;
+    } else {
+      out << "\\x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(c);
+    }
+  }
+  return out.str();
 }
 
 void t_rs_generator::render_const_value(t_type* ttype,
@@ -783,13 +825,13 @@ void t_rs_generator::render_const_value(t_type* ttype,
     case t_base_type::TYPE_STRING:
       if (tbase_type->is_binary()) {
         if (is_owned) {
-          f_gen_ << "\"" << tvalue->get_string() << "\""
+          f_gen_ << "\"" << get_escaped_string(tvalue) << "\""
                  << ".to_owned().into_bytes()";
         } else {
-          f_gen_ << "b\"" << tvalue->get_string() << "\"";
+          f_gen_ << "b\"" << rust_byte_string_literal(get_escaped_string(tvalue)) << "\"";
         }
       } else {
-        f_gen_ << "\"" << tvalue->get_string() << "\"";
+        f_gen_ << "\"" << get_escaped_string(tvalue) << "\"";
         if (is_owned) {
           f_gen_ << ".to_owned()";
         }
@@ -808,13 +850,25 @@ void t_rs_generator::render_const_value(t_type* ttype,
       f_gen_ << tvalue->get_integer();
       break;
     case t_base_type::TYPE_DOUBLE:
-      f_gen_ << "OrderedFloat::from(" << tvalue->get_double() << "_f64)";
+      if (tvalue->get_type() == t_const_value::CV_INTEGER) {
+        f_gen_ << "OrderedFloat::from(" << tvalue->get_integer() << "_f64)";
+      } else {
+        f_gen_ << "OrderedFloat::from(" << rust_double_literal(tvalue->get_double()) << "_f64)";
+      }
       break;
     default:
       throw "cannot generate const value for " + t_base_type::t_base_name(tbase_type->get_base());
     }
   } else if (ttype->is_typedef()) {
-    render_const_value(get_true_type(ttype), tvalue, is_owned, true);
+    // a forward typedef is a Box, see to_rust_type()
+    t_typedef* ttypedef = (t_typedef*)ttype;
+    if (ttypedef->is_forward_typedef()) {
+      f_gen_ << "Box::new(";
+      render_const_value(ttypedef->get_type(), tvalue, is_owned, true);
+      f_gen_ << ")";
+    } else {
+      render_const_value(ttypedef->get_type(), tvalue, is_owned, true);
+    }
   } else if (ttype->is_enum()) {
     f_gen_ << "{" << '\n';
     indent_up();
@@ -1254,6 +1308,24 @@ bool t_rs_generator::type_has_default(t_type* ttype, set<t_struct*>& visiting) {
   return false;
 }
 
+bool t_rs_generator::type_contains_double(t_type* ttype) {
+  ttype = get_true_type(ttype);
+  if (ttype->is_base_type()) {
+    return ((t_base_type*)ttype)->get_base() == t_base_type::TYPE_DOUBLE;
+  }
+  if (ttype->is_list()) {
+    return type_contains_double(((t_list*)ttype)->get_elem_type());
+  }
+  if (ttype->is_set()) {
+    return type_contains_double(((t_set*)ttype)->get_elem_type());
+  }
+  if (ttype->is_map()) {
+    return type_contains_double(((t_map*)ttype)->get_key_type())
+           || type_contains_double(((t_map*)ttype)->get_val_type());
+  }
+  return false;
+}
+
 bool t_rs_generator::can_render_default_value(t_type* ttype) {
   ttype = get_true_type(ttype);
   if (ttype->is_base_type()) {
@@ -1276,7 +1348,24 @@ bool t_rs_generator::can_render_default_value(t_type* ttype) {
 }
 
 void t_rs_generator::render_struct_default_impl(const string& struct_name, t_struct* tstruct) {
-  f_gen_ << "#[allow(clippy::derivable_impls)]" << '\n';
+  const vector<t_field*>& members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+
+  // an IDL default value such as 3.141592653589793 is not meant as PI
+  bool writes_double = false;
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    t_field* member = *members_iter;
+    if (!is_optional(member->get_req()) && member->get_value() != nullptr
+        && type_contains_double(member->get_type())) {
+      writes_double = true;
+    }
+  }
+
+  if (writes_double) {
+    f_gen_ << "#[allow(clippy::approx_constant, clippy::derivable_impls)]" << '\n';
+  } else {
+    f_gen_ << "#[allow(clippy::derivable_impls)]" << '\n';
+  }
   f_gen_ << "impl Default for " << struct_name << " {" << '\n';
   indent_up();
   f_gen_ << indent() << "fn default() -> Self {" << '\n';
@@ -1284,8 +1373,6 @@ void t_rs_generator::render_struct_default_impl(const string& struct_name, t_str
   f_gen_ << indent() << struct_name << " {" << '\n';
   indent_up();
 
-  const vector<t_field*>& members = tstruct->get_sorted_members();
-  vector<t_field*>::const_iterator members_iter;
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
     t_field* member = *members_iter;
     f_gen_ << indent() << rust_field_name(member) << ": ";

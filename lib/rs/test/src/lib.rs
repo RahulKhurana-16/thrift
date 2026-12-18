@@ -789,6 +789,57 @@ mod tests {
     }
 
     #[test]
+    fn must_default_fields_to_their_exact_idl_value() {
+        use std::collections::BTreeMap;
+        use thrift::OrderedFloat;
+
+        assert_eq!(defaults_test::ConstWHOLE::const_value(), OrderedFloat(2.0));
+        assert_eq!(
+            defaults_test::ConstPI::const_value(),
+            OrderedFloat(std::f64::consts::PI)
+        );
+        assert_eq!(defaults_test::QUOTED, "say \"hi\"\t\\ done\n");
+        assert_eq!(defaults_test::NON_ASCII, "é😀 \"\\\t".as_bytes());
+        assert_eq!(
+            defaults_test::Literals::default(),
+            defaults_test::Literals {
+                whole: OrderedFloat(2.0),
+                wholes: vec![OrderedFloat(1.0), OrderedFloat(-2.0)],
+                ratios: BTreeMap::from([("x".to_owned(), OrderedFloat(3.0))]),
+                pi: OrderedFloat(std::f64::consts::PI),
+                tiny: OrderedFloat(1.5e-300),
+                huge: OrderedFloat(f64::MAX),
+                tenth: OrderedFloat(0.1),
+                quoted: "say \"hi\"\t\\ done\r\n".to_owned(),
+                blob: b"x\"y\\".to_vec(),
+                words: vec!["a\"b".to_owned(), "c\\d".to_owned()],
+            }
+        );
+    }
+
+    #[test]
+    fn must_default_fields_of_forward_typedefs() {
+        use defaults_test::Later;
+
+        assert_eq!(
+            defaults_test::Scheduled::default(),
+            defaults_test::Scheduled {
+                when: Box::new(Later::LATE),
+                unset: Box::new(Later::EARLY),
+                history: vec![Box::new(Later::EARLY)],
+            }
+        );
+        assert_eq!(
+            defaults_test::ConstNEXT::const_value(),
+            Box::new(Later::LATE)
+        );
+        assert_eq!(
+            defaults_test::ConstQUEUE::const_value(),
+            vec![Box::new(Later::EARLY), Box::new(Later::LATE)]
+        );
+    }
+
+    #[test]
     fn must_default_structs_with_required_fields() {
         use std::collections::{BTreeMap, BTreeSet};
 

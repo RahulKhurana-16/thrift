@@ -237,8 +237,9 @@ fn format_double(d: f64) -> String {
 
 /// Write messages using the Thrift JSON protocol.
 ///
-/// The output is the same as that of `TJSONProtocol` in the other Thrift
-/// libraries, without any whitespace.
+/// The output is that of `TJSONProtocol` in the other Thrift libraries,
+/// without any whitespace, except that doubles are written in their shortest
+/// form, which the other libraries read as the same value.
 ///
 /// A struct can be written on its own, without a message around it, which
 /// is useful to exchange single values with other JSON protocol users.

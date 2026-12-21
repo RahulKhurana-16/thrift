@@ -52,8 +52,10 @@ through the optional `json` feature:
 thrift = { version = "x.y.z", features = ["json"] }
 ```
 
-The output is the same as that of the C++ and Java libraries. Structs are
-JSON objects keyed by field id, for example `{"1":{"i32":5},"2":{"str":"x"}}`.
+It reads and writes the same JSON as the C++ and Java libraries, except that
+doubles are written in their shortest form, which they read as the same value.
+Structs are JSON objects keyed by field id, for example
+`{"1":{"i32":5},"2":{"str":"x"}}`.
 The reader does not accept whitespace between tokens, like the other libraries.
 
 A single struct can be written and read on its own, without a message around

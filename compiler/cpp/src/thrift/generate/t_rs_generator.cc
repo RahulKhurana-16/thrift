@@ -144,9 +144,6 @@ private:
   // Write the rust representation of an enum.
   void render_enum_definition(t_enum* tenum, const string& enum_name);
 
-  // Write `impl Default` for an enum: its first value in IDL order, or 0 if it has none.
-  void render_enum_default(t_enum* tenum, const string& enum_name);
-
   // Write `impl Display` for an enum: the IDL name of the value, or the number for a value the
   // IDL does not define.
   void render_enum_display(const string& enum_name);
@@ -996,7 +993,6 @@ void t_rs_generator::generate_enum(t_enum* tenum) {
   string enum_name(rust_camel_case(tenum->get_name()));
   render_enum_definition(tenum, enum_name);
   render_enum_impl(tenum, enum_name);
-  render_enum_default(tenum, enum_name);
   render_enum_display(enum_name);
   render_enum_conversion(tenum, enum_name);
 }
@@ -1020,31 +1016,10 @@ void t_rs_generator::render_enum_display(const string& enum_name) {
   f_gen_ << '\n';
 }
 
-void t_rs_generator::render_enum_default(t_enum* tenum, const string& enum_name) {
-  const vector<t_enum_value*>& constants = tenum->get_constants();
-  if (constants.empty()) {
-    f_gen_ << "#[allow(clippy::derivable_impls)]" << '\n';
-  }
-  f_gen_ << "impl Default for " << enum_name << " {" << '\n';
-  indent_up();
-  f_gen_ << indent() << "fn default() -> Self {" << '\n';
-  indent_up();
-  if (constants.empty()) {
-    f_gen_ << indent() << enum_name << "(0)" << '\n';
-  } else {
-    f_gen_ << indent() << enum_name << "::" << rust_enum_variant_name(constants.front()->get_name())
-           << '\n';
-  }
-  indent_down();
-  f_gen_ << indent() << "}" << '\n';
-  indent_down();
-  f_gen_ << "}" << '\n';
-  f_gen_ << '\n';
-}
-
 void t_rs_generator::render_enum_definition(t_enum* tenum, const string& enum_name) {
   render_rustdoc((t_doc*)tenum);
-  f_gen_ << "#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]" << '\n';
+  // `Default` is 0, like the C++, Go and C# generators
+  f_gen_ << "#[derive(Copy, Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]" << '\n';
   f_gen_ << "pub struct " << enum_name << "(pub i32);" << '\n';
   f_gen_ << '\n';
 }

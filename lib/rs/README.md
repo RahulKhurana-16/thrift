@@ -70,8 +70,8 @@ let read = MyStruct::read_from_in_protocol(&mut TJsonInputProtocol::new(&buf[..]
 
 ### Default values
 
-Generated enums implement `Default` as their first value in the IDL, or `0` for
-an enum without values. Generated structs and exceptions implement `Default`,
+Generated enums implement `Default` as `0`, like the C++, Go and C# libraries,
+also when the IDL does not define `0`. Generated structs and exceptions implement `Default`,
 unless a required field is a union, or a struct that has no `Default` itself:
 
 * `optional` fields and fields without `required` or `optional`, which are all

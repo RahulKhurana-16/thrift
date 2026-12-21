@@ -752,8 +752,9 @@ mod tests {
     }
 
     #[test]
-    fn must_default_enums_to_their_first_value() {
-        assert_eq!(defaults_test::Mode::default(), defaults_test::Mode::FIRST);
+    fn must_default_enums_to_0() {
+        assert_eq!(defaults_test::Mode::default(), defaults_test::Mode(0));
+        assert_eq!(defaults_test::Nothing::default(), defaults_test::Nothing(0));
     }
 
     #[test]
@@ -825,7 +826,7 @@ mod tests {
             defaults_test::Scheduled::default(),
             defaults_test::Scheduled {
                 when: Box::new(Later::LATE),
-                unset: Box::new(Later::EARLY),
+                unset: Box::new(Later(0)),
                 history: vec![Box::new(Later::EARLY)],
             }
         );
@@ -847,7 +848,7 @@ mod tests {
         assert_eq!(
             envelope,
             defaults_test::Envelope {
-                mode: defaults_test::Mode::FIRST,
+                mode: defaults_test::Mode(0),
                 request_id: String::new(),
                 count: 5,
                 tags: vec!["a".to_owned(), "b".to_owned()],
@@ -890,7 +891,7 @@ mod tests {
         assert_eq!(
             defaults_test::Problem::default(),
             defaults_test::Problem {
-                mode: defaults_test::Mode::FIRST,
+                mode: defaults_test::Mode(0),
                 message: None,
             }
         );

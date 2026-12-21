@@ -143,6 +143,12 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * The TLS example above now uses rustls's `aws_lc_rs` provider, which prefers post-quantum key exchange
   (X25519MLKEM768); rustls 0.23.48 deprecates the `ring` provider, which has none. Existing configurations keep
   working. aws-lc-rs needs a C compiler; see its [requirements](https://aws.github.io/aws-lc-rs/requirements/).
+* **[THRIFT-5365]** - Generated enums and structs implement `Default`, see [Default values](#default-values),
+  and generated enums implement `Display`, see [Enum names](#enum-names). Code that implements `Default` or
+  `Display` for a generated type no longer builds (`conflicting implementations`); remove that implementation.
+* **[THRIFT-5365]** - Generated `double` constants hold the value written in the IDL.
+  Before, they had six significant digits (`3.141592653589793` was `3.14159`) and an integer literal
+  (`const double WHOLE = 5`) was `0`.
 
 ##### Thrift 0.15.0
 

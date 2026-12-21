@@ -832,15 +832,52 @@ mod tests {
                 later: Some(Box::new(defaults_test::Later::LATE)),
                 mode: Some(defaults_test::Mode::SECOND),
                 none: None,
+                pi: Some(thrift::OrderedFloat(std::f64::consts::PI)),
             }
         );
         assert_eq!(
             to_json(&defaults_test::Unrequired::default()),
             concat!(
                 r#"{"1":{"i32":5},"2":{"i32":6},"3":{"i32":7},"4":{"dbl":0.1},"#,
-                r#""5":{"str":"a\"b"},"6":{"lst":["i32",2,1,2]},"7":{"i32":2},"8":{"i32":7}}"#
+                r#""5":{"str":"a\"b"},"6":{"lst":["i32",2,1,2]},"7":{"i32":2},"8":{"i32":7},"#,
+                r#""10":{"dbl":3.141592653589793}}"#
             )
         );
+    }
+
+    #[test]
+    fn must_read_missing_fields_as_their_idl_default() {
+        use thrift::protocol::{TOutputProtocol, TSerializable};
+
+        let read: defaults_test::Unrequired = from_json(r#"{"3":{"i32":7}}"#).unwrap();
+        assert_eq!(read, defaults_test::Unrequired::default());
+
+        let mut buf = Vec::new();
+        {
+            let mut o_prot = thrift::protocol::TBinaryOutputProtocol::new(&mut buf, true);
+            o_prot
+                .write_struct_begin(&thrift::protocol::TStructIdentifier::new("Unrequired"))
+                .unwrap();
+            o_prot
+                .write_field_begin(&thrift::protocol::TFieldIdentifier::new(
+                    "req",
+                    thrift::protocol::TType::I32,
+                    3,
+                ))
+                .unwrap();
+            o_prot.write_i32(7).unwrap();
+            o_prot.write_field_end().unwrap();
+            o_prot.write_field_stop().unwrap();
+            o_prot.write_struct_end().unwrap();
+        }
+        let mut i_prot = thrift::protocol::TBinaryInputProtocol::new(&buf[..], true);
+        let read = defaults_test::Unrequired::read_from_in_protocol(&mut i_prot).unwrap();
+        assert_eq!(read, defaults_test::Unrequired::default());
+
+        let read: defaults_test::Unrequired =
+            from_json(r#"{"1":{"i32":1},"3":{"i32":7},"9":{"i32":2}}"#).unwrap();
+        assert_eq!(read.plain, Some(1));
+        assert_eq!(read.none, Some(2));
     }
 
     #[test]

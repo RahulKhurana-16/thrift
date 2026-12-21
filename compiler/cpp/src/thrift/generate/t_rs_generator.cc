@@ -217,6 +217,10 @@ private:
   // Return true if the IDL default value of a field of type `ttype` can be written as Rust code.
   bool can_render_default_value(t_type* ttype);
 
+  // Return true if reading a struct starts the `Option` field `tfield` at its IDL default value,
+  // which it keeps when it is missing on the wire.
+  bool reads_idl_default(t_field* tfield, t_rs_generator::e_struct_type struct_type);
+
   // Return true if a value of type `ttype` contains doubles, whose IDL values clippy may take for
   // approximations of constants such as PI.
   bool type_contains_double(t_type* ttype);
@@ -1318,6 +1322,12 @@ bool t_rs_generator::can_render_default_value(t_type* ttype) {
   return false;
 }
 
+bool t_rs_generator::reads_idl_default(t_field* tfield,
+                                       t_rs_generator::e_struct_type struct_type) {
+  return is_optional(actual_field_req(tfield, struct_type)) && tfield->get_value() != nullptr
+         && can_render_default_value(tfield->get_type());
+}
+
 void t_rs_generator::render_struct_default_impl(const string& struct_name, t_struct* tstruct) {
   const vector<t_field*>& members = tstruct->get_sorted_members();
   vector<t_field*>::const_iterator members_iter;
@@ -1973,6 +1983,17 @@ bool t_rs_generator::needs_deref_on_container_write(t_type* ttype) {
 void t_rs_generator::render_struct_sync_read(const string& struct_name,
                                              t_struct* tstruct,
                                              t_rs_generator::e_struct_type struct_type) {
+  const vector<t_field*> members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+
+  // an IDL default value such as 3.141592653589793 is not meant as PI
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    if (reads_idl_default(*members_iter, struct_type)
+        && type_contains_double((*members_iter)->get_type())) {
+      f_gen_ << indent() << "#[allow(clippy::approx_constant)]" << '\n';
+      break;
+    }
+  }
   f_gen_ << indent()
          << "fn read_from_in_protocol(i_prot: &mut dyn TInputProtocol) -> thrift::Result<"
          << struct_name << "> {" << '\n';
@@ -1982,15 +2003,18 @@ void t_rs_generator::render_struct_sync_read(const string& struct_name,
   f_gen_ << indent() << "i_prot.read_struct_begin()?;" << '\n';
 
   // create temporary variables: one for each field in the struct
-  const vector<t_field*> members = tstruct->get_sorted_members();
-  vector<t_field*>::const_iterator members_iter;
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
     t_field* member = (*members_iter);
     t_field::e_req member_req = actual_field_req(member, struct_type);
 
     f_gen_ << indent() << "let mut " << struct_field_read_temp_variable(member) << ": Option<"
            << to_rust_type(member->get_type()) << "> = ";
-    if (member_req == t_field::T_OPT_IN_REQ_OUT) {
+    if (reads_idl_default(member, struct_type)) {
+      // a field missing on the wire keeps its IDL default value, like in the other generators
+      f_gen_ << "Some(";
+      render_const_value(member->get_type(), member->get_value(), true, true);
+      f_gen_ << ");";
+    } else if (member_req == t_field::T_OPT_IN_REQ_OUT) {
       f_gen_ << opt_in_req_out_value(member->get_type()) << ";";
     } else {
       f_gen_ << "None;";

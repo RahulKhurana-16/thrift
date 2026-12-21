@@ -82,6 +82,9 @@ or a field has an IDL default value of a struct or UUID type:
 * other `required` fields get the default value of their type: `0`, `false`,
   empty strings, binaries and containers, the default of an enum, and so on
 
+A field with an IDL default value that is missing in a message that is read
+also gets that value, like in the other libraries.
+
 This makes struct update syntax available for structs with many fields:
 
 ```rust,ignore
@@ -151,6 +154,9 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * **[THRIFT-5365]** - Generated `double` constants hold the value written in the IDL.
   Before, they had six significant digits (`3.141592653589793` was `3.14159`) and an integer literal
   (`const double WHOLE = 5`) was `0`.
+* **[THRIFT-5365]** - A field without `required` that has an IDL default value and is missing in a message
+  that is read now gets that value, like in the other libraries: `1: i32 count = 5` reads as `Some(5)`, it was
+  `Some(0)`, and `2: optional i32 limit = 9` reads as `Some(9)`, it was `None`.
 
 ##### Thrift 0.15.0
 

@@ -124,4 +124,5 @@ struct Unrequired {
   7: optional LaterRef later = Later.Late
   8: optional Mode mode = Mode.Second
   9: optional i32 none
+  10: double pi = 3.141592653589793
 }

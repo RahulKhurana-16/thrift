@@ -202,7 +202,7 @@ private:
                                 t_rs_generator::e_struct_type struct_type);
 
   // How `Default` is implemented for a struct: not at all, derived, or written by
-  // `render_struct_default_impl` because a required field has an IDL default value.
+  // `render_struct_default_impl` because a field has an IDL default value.
   enum e_default_impl { DEFAULT_NONE, DEFAULT_DERIVE, DEFAULT_IMPL };
   e_default_impl struct_default_impl(t_struct* tstruct, t_rs_generator::e_struct_type struct_type);
 
@@ -221,9 +221,9 @@ private:
   // approximations of constants such as PI.
   bool type_contains_double(t_type* ttype);
 
-  // Write `impl Default` for a user-defined struct or exception with a required field that has an
-  // IDL default value. Required fields get their IDL default value, or the default value of their
-  // type, and `Option` fields are `None`.
+  // Write `impl Default` for a user-defined struct or exception with a field that has an IDL
+  // default value. Fields get their IDL default value, `Some` of it for `Option` fields; other
+  // required fields get the default value of their type, and other `Option` fields are `None`.
   void render_struct_default_impl(const string& struct_name, t_struct* tstruct);
 
   // Writes the impl block associated with the rust representation of a struct. At minimum this
@@ -1233,8 +1233,7 @@ t_rs_generator::e_default_impl t_rs_generator::struct_default_impl(
   const vector<t_field*>& members = tstruct->get_sorted_members();
   vector<t_field*>::const_iterator members_iter;
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
-    t_field* member = *members_iter;
-    if (!is_optional(member->get_req()) && member->get_value() != nullptr) {
+    if ((*members_iter)->get_value() != nullptr) {
       return DEFAULT_IMPL;
     }
   }
@@ -1259,12 +1258,9 @@ bool t_rs_generator::struct_has_default(t_struct* tstruct, set<t_struct*>& visit
   for (members_iter = members.begin(); has_default && members_iter != members.end();
        ++members_iter) {
     t_field* member = *members_iter;
-    if (is_optional(member->get_req())) {
-      continue;
-    }
     if (member->get_value() != nullptr) {
       has_default = can_render_default_value(member->get_type());
-    } else {
+    } else if (!is_optional(member->get_req())) {
       has_default = type_has_default(member->get_type(), visiting);
     }
   }
@@ -1330,8 +1326,7 @@ void t_rs_generator::render_struct_default_impl(const string& struct_name, t_str
   bool writes_double = false;
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
     t_field* member = *members_iter;
-    if (!is_optional(member->get_req()) && member->get_value() != nullptr
-        && type_contains_double(member->get_type())) {
+    if (member->get_value() != nullptr && type_contains_double(member->get_type())) {
       writes_double = true;
     }
   }
@@ -1351,10 +1346,17 @@ void t_rs_generator::render_struct_default_impl(const string& struct_name, t_str
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
     t_field* member = *members_iter;
     f_gen_ << indent() << rust_field_name(member) << ": ";
-    if (is_optional(member->get_req())) {
-      f_gen_ << "None";
-    } else if (member->get_value() != nullptr) {
+    if (member->get_value() != nullptr) {
+      // like the other generators, an IDL default value holds for every field
+      if (is_optional(member->get_req())) {
+        f_gen_ << "Some(";
+      }
       render_const_value(member->get_type(), member->get_value(), true, true);
+      if (is_optional(member->get_req())) {
+        f_gen_ << ")";
+      }
+    } else if (is_optional(member->get_req())) {
+      f_gen_ << "None";
     } else {
       f_gen_ << "Default::default()";
     }

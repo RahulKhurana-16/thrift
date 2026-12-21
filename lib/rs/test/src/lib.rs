@@ -819,6 +819,31 @@ mod tests {
     }
 
     #[test]
+    fn must_default_fields_that_are_not_required_to_their_idl_value() {
+        assert_eq!(
+            defaults_test::Unrequired::default(),
+            defaults_test::Unrequired {
+                plain: Some(5),
+                opt: Some(6),
+                req: 7,
+                ratio: Some(thrift::OrderedFloat(0.1)),
+                name: Some("a\"b".to_owned()),
+                sizes: Some(vec![1, 2]),
+                later: Some(Box::new(defaults_test::Later::LATE)),
+                mode: Some(defaults_test::Mode::SECOND),
+                none: None,
+            }
+        );
+        assert_eq!(
+            to_json(&defaults_test::Unrequired::default()),
+            concat!(
+                r#"{"1":{"i32":5},"2":{"i32":6},"3":{"i32":7},"4":{"dbl":0.1},"#,
+                r#""5":{"str":"a\"b"},"6":{"lst":["i32",2,1,2]},"7":{"i32":2},"8":{"i32":7}}"#
+            )
+        );
+    }
+
+    #[test]
     fn must_default_fields_of_forward_typedefs() {
         use defaults_test::Later;
 
@@ -858,7 +883,7 @@ mod tests {
                 },
                 launch: None,
                 timestamp: None,
-                retries: None,
+                retries: Some(9),
                 ratio: thrift::OrderedFloat(1.5),
                 blob: Vec::new(),
                 names: BTreeMap::new(),

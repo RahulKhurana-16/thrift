@@ -112,3 +112,16 @@ struct Scheduled {
   2: required LaterRef unset
   3: required list<LaterRef> history = [Later.Early]
 }
+
+// IDL default values of fields that are not required, which are Options
+struct Unrequired {
+  1: i32 plain = 5
+  2: optional i32 opt = 6
+  3: required i32 req = 7
+  4: optional double ratio = 0.1
+  5: optional string name = "a\"b"
+  6: optional list<i32> sizes = [1, 2]
+  7: optional LaterRef later = Later.Late
+  8: optional Mode mode = Mode.Second
+  9: optional i32 none
+}

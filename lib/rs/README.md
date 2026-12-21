@@ -72,13 +72,15 @@ let read = MyStruct::read_from_in_protocol(&mut TJsonInputProtocol::new(&buf[..]
 
 Generated enums implement `Default` as `0`, like the C++, Go and C# libraries,
 also when the IDL does not define `0`. Generated structs and exceptions implement `Default`,
-unless a required field is a union, or a struct that has no `Default` itself:
+unless a required field is a union, or a struct that has no `Default` itself,
+or a field has an IDL default value of a struct or UUID type:
 
-* `optional` fields and fields without `required` or `optional`, which are all
-  `Option`s, are `None`
-* `required` fields get their IDL default value (`1: required i32 count = 5`),
-  or the default value of their type: `0`, `false`, empty strings, binaries and
-  containers, the default of an enum, and so on
+* fields with an IDL default value get it, like in the other libraries:
+  `1: required i32 count = 5` is `5`, and `2: i32 retries = 3` and
+  `3: optional i32 limit = 9`, which are `Option`s, are `Some(3)` and `Some(9)`
+* other `optional` fields and fields without `required` or `optional` are `None`
+* other `required` fields get the default value of their type: `0`, `false`,
+  empty strings, binaries and containers, the default of an enum, and so on
 
 This makes struct update syntax available for structs with many fields:
 
